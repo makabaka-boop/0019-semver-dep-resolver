@@ -169,3 +169,40 @@ func TestDeprecatedWarns(t *testing.T) {
 		t.Fatalf("expected deprecation warning, got none")
 	}
 }
+
+func TestResolveRepeatedDeprecatedWarningIsRequestLocal(t *testing.T) {
+	l := &memLoader{
+		components: map[int64]*model.Component{
+		71: {ID: 71, Name: "legacy-only"},
+		},
+		versions: []model.Version{
+			{ID: 7101, ComponentID: 71, Version: "1.0.0", Status: model.VersionPublished},
+			{ID: 7102, ComponentID: 71, Version: "2.4.0", Status: model.VersionDeprecated},
+		},
+	}
+	r := New(l)
+	reqs := []model.DependencyRequest{{Component: "legacy-only", Constraint: ">=2.0.0 <3.0.0"}}
+	wantWarning := "component legacy-only version 2.4.0 is deprecated"
+
+	first, err := r.Resolve(reqs)
+	if err != nil {
+		t.Fatalf("first resolve returned an error: %v", err)
+	}
+	if len(first.Resolved) != 1 || first.Resolved[0].Component != "legacy-only" || first.Resolved[0].Version != "2.4.0" {
+		t.Fatalf("first resolve selected unexpected versions: %+v", first.Resolved)
+	}
+	if len(first.Warnings) != 1 || first.Warnings[0] != wantWarning {
+		t.Fatalf("first resolve warnings = %q, want [%q]", first.Warnings, wantWarning)
+	}
+
+	second, err := r.Resolve(reqs)
+	if err != nil {
+		t.Fatalf("second resolve returned an error: %v", err)
+	}
+	if len(second.Resolved) != 1 || second.Resolved[0].Component != "legacy-only" || second.Resolved[0].Version != "2.4.0" {
+		t.Fatalf("second resolve selected unexpected versions: %+v", second.Resolved)
+	}
+	if len(second.Warnings) != 1 || second.Warnings[0] != wantWarning {
+		t.Fatalf("second resolve warnings = %q, want [%q]", second.Warnings, wantWarning)
+	}
+}

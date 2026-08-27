@@ -65,5 +65,5 @@ func (r *Resolver) expand(
 		return nil, nil, &ErrCycle{Cycles: cyc}
 	}
 
-	return resolved, dedupe(warnings), nil
+	return resolved, dedupe(warnings, nil), nil
 }

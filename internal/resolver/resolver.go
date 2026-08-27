@@ -117,7 +117,10 @@ func (r *Resolver) Resolve(reqs []model.DependencyRequest) (model.ResolveResult,
 	}
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Component < sorted[j].Component })
 
-	return model.ResolveResult{Resolved: sorted, Warnings: dedupe(warnings)}, nil
+	// Dedupe against a fresh per-call set so that an identical warning
+	// produced by a later, independent Resolve call is still reported to
+	// its caller rather than being suppressed as an apparent duplicate.
+	return model.ResolveResult{Resolved: sorted, Warnings: dedupe(warnings, nil)}, nil
 }
 
 // selectVersion picks the maximal satisfying version for one requirement.
@@ -201,9 +204,14 @@ func candidates(versions []model.Version) []string {
 	return out
 }
 
-var seen = map[string]bool{}
-
-func dedupe(in []string) []string {
+// dedupe removes duplicate strings from in using the provided seen set.
+// Callers pass their own per-resolution set so that state does not leak across
+// independent Resolve calls, which would cause subsequent resolutions to drop
+// warnings that were already reported by earlier ones.
+func dedupe(in []string, seen map[string]bool) []string {
+	if seen == nil {
+		seen = map[string]bool{}
+	}
 	var out []string
 	for _, s := range in {
 		if !seen[s] {
