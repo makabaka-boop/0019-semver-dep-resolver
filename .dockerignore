@@ -1,0 +1,20 @@
+# 编译产物与本地缓存（依赖由 Docker 构建时自动下载）
+/bin/
+*.out
+/tmp/
+vendor/
+node_modules/
+dist/
+*.zip
+
+# 版本控制与本地文件
+.git/
+.gitignore
+
+# 评测/打包辅助文件（无需进入镜像）
+BENZHI_README.md
+benzhi.Dockerfile
+build_benzhi_docker.sh
+.dockerignore
+.github/
+.gitlab-ci.yml
