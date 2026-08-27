@@ -1,0 +1,17 @@
+# Standalone PostgreSQL container for local development and smoke tests.
+# The main service is delivered via Dockerfile (see above); this compose file
+# only provides the database dependency used by scripts/smoke_test.sh.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: semver
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d semver"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
