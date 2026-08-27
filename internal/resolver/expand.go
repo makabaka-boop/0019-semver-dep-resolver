@@ -7,30 +7,44 @@ import (
 )
 
 // expand transitively resolves the dependency graph and detects cycles.
+//
+// expand works on a locally owned map so that concurrent Resolve calls
+// sharing the same *Resolver cannot race on shared mutable state. Each call
+// is independent: nothing on r is mutated here, which keeps the Resolver
+// safe for reuse by long-lived services under concurrent load.
 func (r *Resolver) expand(
 	idToName map[int64]string,
 	versionsByComponent map[int64][]model.Version,
 	depsByVersion map[int64][]store.ResolvedDependency,
 	selected map[int64]model.Version,
 ) (map[int64]model.Version, []string, error) {
-	for id := range r.resolved {
-		delete(r.resolved, id)
-	}
+	// resolved is per-call scratch state. It is never stored on r, so two
+	// goroutines entering expand at once get distinct maps and cannot trigger
+	// "concurrent map read and map write".
+	resolved := make(map[int64]model.Version, len(selected))
 	for id, v := range selected {
-		r.resolved[id] = v
+		resolved[id] = v
 	}
 
 	var warnings []string
 
-	// Iteratively resolve pending edges until fixpoint.
+	// Iteratively resolve pending edges until fixpoint. We iterate over a
+	// snapshot of the current keys so that newly inserted entries do not
+	// mutate the map mid-iteration (which is both a race risk and undefined
+	// behavior under the Go memory model).
 	for {
 		changed := false
-		for id, v := range r.resolved {
+		ids := make([]int64, 0, len(resolved))
+		for id := range resolved {
+			ids = append(ids, id)
+		}
+		for _, id := range ids {
+			v := resolved[id]
 			for _, e := range depsByVersion[v.ID] {
 				if e.TargetComponentID == id {
 					continue
 				}
-				if _, ok := r.resolved[e.TargetComponentID]; ok {
+				if _, ok := resolved[e.TargetComponentID]; ok {
 					continue
 				}
 				c, err := constraint.Parse(e.Constraint)
@@ -50,7 +64,7 @@ func (r *Resolver) expand(
 						Candidates: conflictCandidates(c, versionsByComponent[e.TargetComponentID]),
 					}}}
 				}
-				r.resolved[e.TargetComponentID] = best
+				resolved[e.TargetComponentID] = best
 				if best.Status == model.VersionDeprecated {
 					warnings = append(warnings, "component "+e.TargetComponentName+" version "+best.Version+" is deprecated")
 				}
@@ -63,9 +77,9 @@ func (r *Resolver) expand(
 	}
 
 	// Detect cycles over the final resolved graph.
-	if cyc := detectCycles(idToName, depsByVersion, r.resolved); len(cyc) > 0 {
+	if cyc := detectCycles(idToName, depsByVersion, resolved); len(cyc) > 0 {
 		return nil, nil, &ErrCycle{Cycles: cyc}
 	}
 
-	return r.resolved, dedupe(warnings), nil
+	return resolved, dedupe(warnings), nil
 }
