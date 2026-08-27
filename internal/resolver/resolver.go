@@ -104,9 +104,13 @@ func (r *Resolver) Resolve(reqs []model.DependencyRequest) (model.ResolveResult,
 		selected[v.ComponentID] = v
 	}
 
-	// Transitively resolve dependencies with cycle detection.
+	// Transitively resolve dependencies with cycle detection. Any error here
+	// means the dependency graph cannot be fully resolved (missing transitive
+	// candidate, unsatisfiable constraint, or cycle). A partial result must
+	// never be reported as a success, so the error is always propagated
+	// regardless of how many direct requirements were already selected.
 	resolved, war, err := r.expand(idToName, versionsByComponent, depsByVersion, selected)
-	if err != nil && len(resolved) == 0 {
+	if err != nil {
 		return model.ResolveResult{}, err
 	}
 	warnings = append(warnings, war...)
