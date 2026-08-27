@@ -63,8 +63,12 @@ func (r *Resolver) expand(
 					results <- r.selectDependencyCandidate(dependency, versionsByComponent)
 				}()
 			}
-			close(results)
-			wg.Wait()
+			// close after every sender has finished so the receive loop below
+			// terminates and no goroutine ever sends on a closed channel.
+			go func() {
+				wg.Wait()
+				close(results)
+			}()
 
 			for candidate := range results {
 				if candidate.err != nil {

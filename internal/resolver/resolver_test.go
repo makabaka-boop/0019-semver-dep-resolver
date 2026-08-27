@@ -1,6 +1,8 @@
 package resolver
 
 import (
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"semver-dep-resolver/internal/model"
@@ -78,6 +80,86 @@ func TestResolveTransitive(t *testing.T) {
 	}
 	if len(res.Resolved) != 2 {
 		t.Fatalf("unexpected result: %+v", res.Resolved)
+	}
+}
+
+func TestResolveConcurrentMultiTargetTransitiveDependencies(t *testing.T) {
+	l := &memLoader{
+		components: map[int64]*model.Component{
+			1: {ID: 1, Name: "a"},
+			2: {ID: 2, Name: "b"},
+			3: {ID: 3, Name: "c"},
+		},
+		versions: []model.Version{
+			{ID: 101, ComponentID: 1, Version: "1.0.0", Status: model.VersionPublished},
+			{ID: 201, ComponentID: 2, Version: "1.0.0", Status: model.VersionPublished},
+			{ID: 301, ComponentID: 3, Version: "1.0.0", Status: model.VersionPublished},
+		},
+		dependencies: []store.ResolvedDependency{
+			{VersionID: 101, SourceComponentID: 1, SourceVersion: "1.0.0", TargetComponentID: 2, TargetComponentName: "b", Constraint: ">=1.0.0 <2.0.0"},
+			{VersionID: 101, SourceComponentID: 1, SourceVersion: "1.0.0", TargetComponentID: 3, TargetComponentName: "c", Constraint: ">=1.0.0 <2.0.0"},
+		},
+	}
+	r := New(l)
+
+	const attempts = 8
+	type outcome struct {
+		result model.ResolveResult
+		err    error
+	}
+
+	start := make(chan struct{})
+	outcomes := make(chan outcome, attempts)
+	var ready sync.WaitGroup
+	var finished sync.WaitGroup
+	var calls int64
+	ready.Add(attempts)
+	finished.Add(attempts)
+	for i := 0; i < attempts; i++ {
+		go func() {
+			defer finished.Done()
+			ready.Done()
+			<-start
+			atomic.AddInt64(&calls, 1)
+			result, err := r.Resolve([]model.DependencyRequest{{Component: "a", Constraint: ">=1.0.0 <2.0.0"}})
+			outcomes <- outcome{result: result, err: err}
+		}()
+	}
+
+	ready.Wait()
+	close(start)
+	finished.Wait()
+	close(outcomes)
+
+	if got := atomic.LoadInt64(&calls); got != attempts {
+		t.Fatalf("Resolve call count = %d, want %d", got, attempts)
+	}
+
+	completed := 0
+	for got := range outcomes {
+		completed++
+		if got.err != nil {
+			t.Fatalf("Resolve returned error: %v", got.err)
+		}
+		if len(got.result.Warnings) != 0 {
+			t.Fatalf("Resolve returned unexpected warnings: %v", got.result.Warnings)
+		}
+		want := []model.ResolvedVersion{
+			{Component: "a", Version: "1.0.0"},
+			{Component: "b", Version: "1.0.0"},
+			{Component: "c", Version: "1.0.0"},
+		}
+		if len(got.result.Resolved) != len(want) {
+			t.Fatalf("resolved records = %+v, want %+v", got.result.Resolved, want)
+		}
+		for i := range want {
+			if got.result.Resolved[i] != want[i] {
+				t.Fatalf("resolved record %d = %+v, want %+v", i, got.result.Resolved[i], want[i])
+			}
+		}
+	}
+	if completed != attempts {
+		t.Fatalf("completed result count = %d, want %d", completed, attempts)
 	}
 }
 
