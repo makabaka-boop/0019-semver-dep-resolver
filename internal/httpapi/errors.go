@@ -36,26 +36,23 @@ func writeError(w http.ResponseWriter, code, message string, details any) {
 }
 
 func writeServiceError(w http.ResponseWriter, err error) {
-	for {
-		inner := errors.Unwrap(err)
-		if inner == nil {
-			break
-		}
-		err = inner
-	}
-
-	if e, ok := err.(*svcErr); ok {
+	var e *svcErr
+	if errors.As(err, &e) {
 		writeError(w, e.code, e.message, e.details)
+		return
+	}
+	// ErrCycle wraps ErrUnresolvable, so the cycle must be matched first
+	// against the full error chain. Stripping the chain to the innermost
+	// error (or checking ErrUnresolvable first) would collapse the cycle
+	// and its path details into a plain unresolvable conflict (HTTP 409).
+	var ce *resolver.ErrCycle
+	if errors.As(err, &ce) {
+		writeError(w, "CYCLE_DETECTED", ce.Error(), ce.Cycles)
 		return
 	}
 	var ue *resolver.ErrUnresolvable
 	if errors.As(err, &ue) {
 		writeError(w, "UNRESOLVABLE", ue.Error(), ue.Conflicts)
-		return
-	}
-	var ce *resolver.ErrCycle
-	if errors.As(err, &ce) {
-		writeError(w, "CYCLE_DETECTED", ce.Error(), ce.Cycles)
 		return
 	}
 	writeError(w, "INTERNAL", err.Error(), nil)
