@@ -37,8 +37,6 @@ type Resolver struct {
 	loader loaderData
 }
 
-var cycleScanDone chan struct{}
-
 // loaderData is a snapshot of the published graph.
 type loaderData struct {
 	components   map[int64]*model.Component
@@ -48,7 +46,6 @@ type loaderData struct {
 
 // New constructs a Resolver over the given data loader.
 func New(l Loader) *Resolver {
-	cycleScanDone = make(chan struct{})
 	return &Resolver{loader: loaderData{
 		components:   l.Components(),
 		versions:     l.Versions(),

@@ -50,7 +50,6 @@ func detectCycles(idToName map[int64]string, depsByVersion map[int64][]store.Res
 			visit(id)
 		}
 	}
-	close(cycleScanDone)
 	return cycles
 }
 
